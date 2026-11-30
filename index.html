@@ -708,12 +708,21 @@
         const manejadorExito = this._success;
         const manejadorFallo = this._failure;
 
+        const controlador = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const temporizador = controlador
+          ? setTimeout(function() { controlador.abort(); }, 60000)
+          : null;
+
         fetch(API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ fn: nombreFn, args: args })
+          body: JSON.stringify({ fn: nombreFn, args: args }),
+          signal: controlador ? controlador.signal : undefined
         })
-          .then(function(res) { return res.json(); })
+          .then(function(res) {
+            if (temporizador) clearTimeout(temporizador);
+            return res.json();
+          })
           .then(function(data) {
             if (data && data.error) {
               if (manejadorFallo) {
@@ -1000,15 +1009,24 @@
 
         token = res.token;
 
-        document.getElementById('login').classList.add('oculto');
-        document.getElementById('aplicacion').classList.remove('oculto');
+        try {
+          document.getElementById('login').classList.add('oculto');
+          document.getElementById('aplicacion').classList.remove('oculto');
 
-        document.getElementById('bienvenida').textContent =
-          '¡Hola, ' + res.socio.nombre + '!';
+          document.getElementById('bienvenida').textContent =
+            '¡Hola, ' + res.socio.nombre + '!';
 
-        actualizarBadgeVencimiento(res.socio.vencimiento);
+          actualizarBadgeVencimiento(res.socio.vencimiento);
 
-        mostrarSeccion('turnos');
+          mostrarSeccion('turnos');
+        } catch (errorPantalla) {
+          token = null;
+          document.getElementById('aplicacion').classList.add('oculto');
+          document.getElementById('login').classList.remove('oculto');
+          mensaje('mensajeLogin',
+            'No se pudo cargar tu cuenta: el portal y el servidor no coinciden. Recargá la página o avisá en recepción.',
+            'error');
+        }
       })
       .withFailureHandler(function() {
         btn.disabled = false;
@@ -1178,7 +1196,12 @@
           }
         }
 
-        renderizarDias(res.dias);
+        try {
+          renderizarDias(res.dias);
+        } catch (errorTurnos) {
+          lista.innerHTML =
+            '<div class="empty-state">No se pudieron mostrar los turnos. Recargá la página.</div>';
+        }
       })
       .withFailureHandler(function() {
         lista.innerHTML =
@@ -1325,7 +1348,12 @@
           return;
         }
 
-        renderizarMisReservas(res.reservas);
+        try {
+          renderizarMisReservas(res.reservas);
+        } catch (errorReservas) {
+          lista.innerHTML =
+            '<div class="empty-state">No se pudieron mostrar tus reservas. Recargá la página.</div>';
+        }
       })
       .withFailureHandler(function() {
         lista.innerHTML =
@@ -1375,7 +1403,7 @@
       item.appendChild(info);
 
       const estadoMin = String(r.estado || '').toLowerCase();
-      if (estadoMin === 'confirmada' || estadoMin === 'activa') {
+      if (estadoMin === 'reservada' || estadoMin === 'confirmada' || estadoMin === 'activa') {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn-cancelar';
@@ -1394,7 +1422,7 @@
   }
 
   function cancelar(id) {
-    const confirmar = confirm('¿Seguro que querés cancelar esta reserva?');
+    const confirmar = confirm('¿Estás seguro de que querés cancelar esta reserva?');
     if (!confirmar) return;
 
     const servicio = servicioGoogle_();
